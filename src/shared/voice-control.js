@@ -36,7 +36,15 @@
     seventeen: 17,
     eighteen: 18,
     nineteen: 19,
-    twenty: 20
+    twenty: 20,
+    thirty: 30,
+    forty: 40,
+    fifty: 50,
+    sixty: 60,
+    seventy: 70,
+    eighty: 80,
+    ninety: 90,
+    hundred: 100
   };
 
   const pageAliases = [
@@ -64,7 +72,10 @@
   }
 
   function cleanCommand(value) {
-    return normalize(value).replace(/^(?:hey\s+)?mind\s+mirror\s+/, "").trim();
+    return normalize(value)
+      .replace(/^(?:hey\s+)?(?:mind\s+mirror|mindmirror|mirror)\s+/, "")
+      .replace(/^please\s+/, "")
+      .trim();
   }
 
   function isVisible(element) {
@@ -114,6 +125,12 @@
     setStatus(message, kind);
     const live = voiceRoot.querySelector("[data-voice-live]");
     if (live) live.textContent = message;
+  }
+
+  function speak(message) {
+    if (typeof window.speechSynthesis !== "object" || typeof window.SpeechSynthesisUtterance !== "function") return;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(new window.SpeechSynthesisUtterance(message));
   }
 
   function clickElement(element) {
@@ -186,10 +203,23 @@
   }
 
   function extractQuantity(text, fallback = 1) {
-    const numeric = text.match(/\b\d+\b/);
+    const source = normalize(text);
+    const numeric = source.match(/\b\d+\b/);
     if (numeric) return Number(numeric[0]);
-    const word = text.split(" ").find(token => Object.prototype.hasOwnProperty.call(numberWords, token));
-    return word ? numberWords[word] : fallback;
+    const values = source.split(" ").map(token => numberWords[token]).filter(value => value !== undefined);
+    if (!values.length) return fallback;
+    let total = 0;
+    let current = 0;
+    values.forEach(value => {
+      if (value === 100) {
+        current = (current || 1) * 100;
+        total += current;
+        current = 0;
+      } else {
+        current += value;
+      }
+    });
+    return total + current;
   }
 
   function clickSelector(selectors, successMessage) {
@@ -202,7 +232,7 @@
 
   function findButton(target) {
     const value = normalize(target);
-    const candidates = [...document.querySelectorAll("button, [role=button], a")]
+    const candidates = [...document.querySelectorAll("button, [role=button], a, label")]
       .filter(element => !voiceRoot.contains(element) && isVisible(element));
     const labels = element => [
       element.getAttribute("aria-label"),
@@ -241,13 +271,116 @@
 
   function checkTask(target) {
     const query = normalize(target).replace(/^(?:the\s+)?task\s+/, "");
-    const rows = [...document.querySelectorAll(".task-item")].filter(isVisible);
-    const row = rows.find(item => normalize(item.textContent).includes(query));
+    return setTaskState(query, true);
+  }
+
+  function taskRows() {
+    return [...document.querySelectorAll(".task-item")].filter(isVisible);
+  }
+
+  function findTaskRow(target, preferredType) {
+    const query = normalize(target).replace(/^(?:the\s+)?(?:daily\s+|holiday\s+)?task\s+/, "");
+    const rows = taskRows();
+    const matches = rows.filter(row => normalize(row.textContent).includes(query));
+    if (!matches.length) return null;
+    if (preferredType === "holiday") {
+      return matches.find(row => row.closest("#HtaskContainer")) || null;
+    }
+    if (preferredType === "daily") {
+      return matches.find(row => !row.closest("#HtaskContainer")) || null;
+    }
+    return matches[0];
+  }
+
+  function setTaskState(target, checked, preferredType) {
+    const row = findTaskRow(target, preferredType);
     const checkbox = row?.querySelector("input[type=checkbox]");
     if (!checkbox) return false;
-    checkbox.checked = true;
-    checkbox.dispatchEvent(new Event("change", { bubbles: true }));
-    announce(`Marked ${query} complete.`, "success");
+    if (checkbox.checked !== checked) {
+      checkbox.checked = checked;
+      checkbox.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    announce(`${checked ? "Marked" : "Unmarked"} ${normalize(target)} ${checked ? "complete" : "as incomplete"}.`, "success");
+    return true;
+  }
+
+  function clickTaskAction(target, action) {
+    const preferredType = /holiday/.test(action) ? "holiday" : /daily|custom/.test(action) ? "daily" : undefined;
+    const row = findTaskRow(target, preferredType);
+    if (!row) return false;
+    const buttons = [...row.querySelectorAll("button")].filter(isVisible);
+    if (!buttons.length) return false;
+    let button;
+    if (action === "delete") button = buttons.find(item => /delete|x|❌/i.test(item.textContent)) || buttons[0];
+    if (action === "up") button = buttons.find(item => /up|🔼/i.test(item.textContent)) || buttons[1];
+    if (action === "down") button = buttons.find(item => /down|🔽/i.test(item.textContent)) || buttons[2];
+    if (!button) return false;
+    clickElement(button);
+    announce(`${action === "delete" ? "Deleted" : `Moved ${action}`} ${normalize(target)}.`, "success");
+    return true;
+  }
+
+  function clickListItemAction(containerSelector, target, action) {
+    const query = normalize(target);
+    const rows = [...document.querySelectorAll(`${containerSelector} li, ${containerSelector} tr, ${containerSelector} .skill-card`)]
+      .filter(isVisible);
+    const row = rows.find(item => normalize(item.textContent).includes(query));
+    if (!row) return false;
+    const buttons = [...row.querySelectorAll("button")].filter(isVisible);
+    const button = buttons.find(item => normalize(item.textContent).includes(normalize(action))) || buttons[0];
+    if (!button) return false;
+    clickElement(button);
+    announce(`${action === "delete" ? "Deleted" : "Opened"} ${query}.`, "success");
+    return true;
+  }
+
+  function findControlByAliases(aliases) {
+    for (const alias of aliases) {
+      const input = findInput(alias);
+      if (input) return input;
+      const button = findButton(alias);
+      if (button) return button;
+    }
+    return null;
+  }
+
+  function setRating(value) {
+    const rating = Math.max(1, Math.min(5, extractQuantity(value, 0)));
+    const radio = document.getElementById(`rating${rating}`);
+    if (!radio || !isVisible(radio)) return false;
+    radio.checked = true;
+    radio.dispatchEvent(new Event("change", { bubbles: true }));
+    announce(`Feedback rating set to ${rating} out of 5.`, "success");
+    return true;
+  }
+
+  function readStatus() {
+    const candidates = [
+      ["water", "#intakeText"],
+      ["hydration", "#intakeText"],
+      ["routine", "#progress"],
+      ["skill", "#averageSkill"],
+      ["skills", "#averageSkill"],
+      ["challenge", "#summary"],
+      ["workout", "#result"]
+    ];
+    const requested = candidates.find(([term]) => state.lastCommand.includes(term));
+    const match = requested || candidates.find(([, selector]) => document.querySelector(selector));
+    if (!match) {
+      const heading = document.querySelector("h1");
+      if (heading) {
+        const message = `${heading.textContent.trim()} is open.`;
+        announce(message, "success");
+        speak(message);
+        return true;
+      }
+      return false;
+    }
+    const value = document.querySelector(match[1])?.textContent.trim();
+    if (!value) return false;
+    const message = `${match[0]} status: ${value}`;
+    announce(message, "success");
+    speak(message);
     return true;
   }
 
@@ -264,10 +397,82 @@
     const input = document.querySelector(selector);
     if (!input || !isVisible(input) || !value) return false;
     fillElement(input, value.trim());
-    const button = document.querySelector(buttonSelector);
+    const button = buttonSelector ? document.querySelector(buttonSelector) : null;
     if (button) button.click();
     announce(`Added ${noun}.`, "success");
     return true;
+  }
+
+  function addSkillByVoice(command) {
+    const detailed = command.match(/^(?:add|create)\s+(?:a\s+)?skill(?:\s+(?:called|named))?\s+(.+?)\s+(?:at|with)\s+(\d+|[a-z]+)\s*(?:percent|%)?(?:\s+(?:and\s+)?(?:work|works|practice)(?:\s+list)?\s+(.+))?$/);
+    const bareDetailed = command.match(/^(?:add|create)\s+(?:a\s+)?skill(?:\s+(?:called|named))?\s+(.+?)\s+(\d+|[a-z]+)\s*(?:percent|%)$/);
+    const basic = command.match(/^(?:add|create)\s+(?:a\s+)?skill(?:\s+(?:called|named))?\s+(.+)$/);
+    const match = detailed || bareDetailed || basic;
+    if (!match || !document.getElementById("skillName")) return false;
+
+    fillElement(document.getElementById("skillName"), match[1].trim());
+    if (detailed || bareDetailed) {
+      fillElement(document.getElementById("skillPercent"), String(extractQuantity(match[2], 0)));
+      if (detailed && match[3] && document.getElementById("skillWorks")) fillElement(document.getElementById("skillWorks"), match[3]);
+      const addButton = findButton("add skill");
+      if (addButton) clickElement(addButton);
+      announce(`Added skill ${match[1].trim()}.`, "success");
+    } else {
+      announce(`Skill name filled. Say “add skill ${match[1].trim()} at 50 percent” to save it.`, "success");
+    }
+    return true;
+  }
+
+  function editSkillByVoice(command) {
+    const match = command.match(/^(?:edit|update)\s+skill\s+(.+?)\s+(?:to|at)\s+(\d+|[a-z]+)\s*(?:percent|%)?$/);
+    if (!match || !document.getElementById("skillsContainer")) return false;
+    const card = [...document.querySelectorAll(".skill-card")]
+      .find(item => normalize(item.textContent).includes(normalize(match[1])));
+    const editButton = card && [...card.querySelectorAll("button")].find(button => normalize(button.textContent) === "edit");
+    if (!editButton) return false;
+    clickElement(editButton);
+    const percent = extractQuantity(match[2], 0);
+    const percentInput = document.getElementById("editSkillPercent");
+    if (percentInput) fillElement(percentInput, String(percent));
+    const saveButton = findButton("save");
+    if (saveButton) clickElement(saveButton);
+    announce(`Updated ${match[1]} to ${percent} percent.`, "success");
+    return true;
+  }
+
+  function handleDirectAction(command) {
+    const actions = [
+      [/^(?:log in|login|sign in)$/, ["#loginTab", "#loginButton"], "Login form ready."],
+      [/^(?:register|sign up|create account)$/, ["#registerTab", "#registerButton"], "Registration form ready."],
+      [/^(?:save|update) profile$/, ["#profileSaveButton"], "Profile saved."],
+      [/^(?:save|submit) feedback$/, ["#submitFeedback"], "Feedback submitted."],
+      [/^(?:migrate|move) guest data$/, ["#migrateButton"], "Guest data migration started."],
+      [/^(?:keep|retain) local (?:copy|data)$/, ["#keepGuestButton"], "Local guest copy kept."],
+      [/^(?:delete|remove) (?:the )?local guest (?:copy|data)$/, ["#deleteGuestButton"], "Local guest copy deletion requested."],
+      [/^(?:retry|try again)$/, ["#retryAccountButton"], "Retrying the account connection."],
+      [/^(?:continue|use) (?:as )?guest$/, ["#continueGuestButton"], "Continuing as guest."],
+      [/^(?:log out|logout|sign out)$/, ["#logoutButton"], "Logging out."],
+      [/^(?:open|show|view) (?:my )?history$/, ["#viewWaterHistoryBtn", "#viewHistoryBtn"], "Showing history."],
+      [/^(?:close|hide) history$/, ["#closePrevious", "#viewWaterHistoryBtn"], "History closed."],
+      [/^(?:download|export) (?:routine )?progress$/, ["#exportProgressBtn"], "Exporting progress."],
+      [/^(?:delete|clear) (?:routine )?progress$/, ["#deleteProgressBtn"], "Progress deletion requested."],
+      [/^(?:clear|delete) workout history$/, ["#clearHistoryBtn"], "Workout history deletion requested."],
+      [/^(?:reset|delete) (?:all )?(?:push ?up )?challenge data$/, ["#resetTrackerBtn"], "Challenge reset requested."],
+      [/^(?:delete|clear) (?:all )?capacity data$/, ['[data-action="delete-data"]'], "Capacity data deletion requested."],
+      [/^(?:delete|clear) (?:all )?water data$/, ["#deleteWaterDataBtn"], "Water data deletion requested."],
+      [/^(?:clear|delete) (?:all )?affirmations$/, ["#clearAllBtn"], "Affirmations deletion requested."],
+      [/^(?:open|launch) chatgpt$/, ["#openChatGPTButton"], "Opening ChatGPT."],
+      [/^(?:copy|copy the) prompt$/, ["#copyPromptButton"], "Prompt copied."],
+      [/^(?:generate|create) (?:a )?workout$/, ["#generateWorkoutBtn"], "Workout generated."],
+      [/^(?:save|store) (?:this )?workout$/, ["#saveBtn"], "Workout saved."],
+      [/^(?:mark|complete|finish) (?:the )?(?:whole )?day$/, ["#completeDayBtn", '[data-action="complete-day"]'], "Day completed."],
+      [/^(?:add|drink|have) water$/, ["#addWaterBtn"], "Added one glass."],
+      [/^(?:remove|subtract) water$/, ["#removeWaterBtn"], "Removed one glass."]
+    ];
+    const match = actions.find(([pattern]) => pattern.test(command));
+    if (!match) return false;
+    const [, selectors, message] = match;
+    return clickSelector(selectors, message);
   }
 
   function fillByVoice(command) {
@@ -298,6 +503,42 @@
     return true;
   }
 
+  function selectByVoice(command) {
+    const match = command.match(/^(?:select|choose)\s+(.+?)(?:\s+(?:for|in)\s+(.+))?$/);
+    if (!match) return false;
+    const optionText = match[1];
+    const field = match[2] ? findInput(match[2]) : document.querySelector("select:not([hidden])");
+    if (!field || field.tagName !== "SELECT") return false;
+    if (!setSelectValue(field, optionText)) return false;
+    announce(`Selected ${optionText}.`, "success");
+    return true;
+  }
+
+  function focusFieldByVoice(command) {
+    const match = command.match(/^(?:focus|activate)\s+(?:the\s+)?(.+?)(?:\s+field)?$/);
+    if (!match) return false;
+    const field = findInput(match[1]);
+    if (!field) return false;
+    field.focus();
+    announce(`Focused ${match[1]}.`, "success");
+    return true;
+  }
+
+  function scrollToTarget(target) {
+    const query = normalize(target);
+    const candidates = [...document.querySelectorAll("h1, h2, h3, section, [aria-labelledby]")]
+      .filter(element => isVisible(element));
+    const targetElement = candidates.find(element => {
+      const labelledBy = element.getAttribute("aria-labelledby");
+      const label = labelledBy ? document.getElementById(labelledBy)?.textContent : "";
+      return [element.textContent, element.id, label].filter(Boolean).some(text => normalize(text).includes(query));
+    });
+    if (!targetElement) return false;
+    targetElement.scrollIntoView({ behavior: "smooth", block: "start" });
+    announce(`Showing ${target}.`, "success");
+    return true;
+  }
+
   function execute(rawCommand) {
     const command = cleanCommand(rawCommand);
     if (!command) return false;
@@ -316,7 +557,7 @@
     }
     if (/^(?:help|show commands|what can i say|commands)$/.test(command)) {
       setOpen(true);
-      announce("Try: go to routine, add a glass, add task, or click view history.");
+      announce("Try navigation, adding or completing tasks, filling fields, changing goals, or clicking any visible control.");
       return true;
     }
     if (/^(?:go )?back$|^previous page$/.test(command)) {
@@ -341,13 +582,53 @@
       return true;
     }
 
-    const navigation = command.match(/^(?:go|open|show|visit|navigate|switch)\s+(?:to\s+)?(.+)$/);
+    const scrollTarget = command.match(/^scroll\s+to\s+(.+)$/);
+    if (scrollTarget && scrollToTarget(scrollTarget[1])) return true;
+
+    const statusRequest = /^(?:what(?:'s| is)|whats|tell me|read|show|check)\s+(?:my\s+)?(?:current\s+)?(?:water|hydration|routine|skill|skills|workout|challenge)?\s*(?:status|progress|goal|intake|completion)$/;
+    if (statusRequest.test(command) && readStatus()) return true;
+
+    if (handleDirectAction(command)) return true;
+
+    const navigation = command.match(/^(?:go|open|visit|navigate|switch)\s+(?:to\s+)?(.+)$/);
     const directPage = navigation
       ? findPageTarget(navigation[1])
       : pageAliases.find(page => page.terms.some(term => command === term))?.key;
     if (directPage) return navigateTo(directPage);
 
-    const waterGoal = command.match(/^(?:set|change)\s+(?:my\s+)?(?:water|hydration)\s+goal\s+(?:to\s+)?(.+)$/);
+    const shownPage = command.match(/^show(?:\s+me)?\s+(.+)$/);
+    const shownPageKey = shownPage && findPageTarget(shownPage[1]);
+    if (shownPageKey) return navigateTo(shownPageKey);
+
+    if (/(?:rate|rating|star)/.test(command) && setRating(command)) return true;
+    if (addSkillByVoice(command)) return true;
+    if (editSkillByVoice(command)) return true;
+
+    const skillDelete = command.match(/^(?:delete|remove)\s+skill\s+(.+)$/);
+    if (skillDelete && clickListItemAction("#skillsContainer", skillDelete[1], "delete")) return true;
+
+    const waterEntryDelete = command.match(/^(?:delete|remove)\s+(?:water\s+)?(?:history\s+)?(?:entry|record)(?:\s+(?:for|on))?\s+(.+)$/);
+    if (waterEntryDelete && clickListItemAction("#historyList", waterEntryDelete[1], "delete")) return true;
+
+    const routineHistoryDelete = command.match(/^(?:delete|remove)\s+(?:routine\s+)?progress\s+(?:for|on)\s+(.+)$/);
+    if (routineHistoryDelete && clickListItemAction("#previousTable", routineHistoryDelete[1], "delete")) return true;
+
+    const affirmationDelete = command.match(/^(?:delete|remove)\s+(?:the\s+)?affirmation\s+(.+)$/);
+    if (affirmationDelete && clickListItemAction("#affirmationList", affirmationDelete[1], "delete")) return true;
+
+    const taskDelete = command.match(/^(?:delete|remove)\s+(?:(daily|holiday)\s+)?task\s+(.+)$/);
+    if (taskDelete && clickTaskAction(taskDelete[2], "delete" + (taskDelete[1] ? ` ${taskDelete[1]}` : ""))) return true;
+
+    const taskMove = command.match(/^(?:move|shift)\s+(?:(daily|custom)\s+)?task\s+(.+?)\s+(up|down)$/);
+    if (taskMove && clickTaskAction(taskMove[2], taskMove[3] + (taskMove[1] ? ` ${taskMove[1]}` : ""))) return true;
+
+    const taskUncheck = command.match(/^(?:uncheck|untick|uncomplete|mark)\s+(?:off\s+)?(?:(daily|holiday)\s+)?task\s+(.+?)(?:\s+incomplete)?$/);
+    if (taskUncheck && setTaskState(taskUncheck[2], false, taskUncheck[1])) return true;
+
+    const taskComplete = command.match(/^(?:check|complete|finish|mark)\s+(?:off\s+)?(?:(daily|holiday)\s+)?(?:the\s+)?task\s+(.+)$/);
+    if (taskComplete && setTaskState(taskComplete[2], true, taskComplete[1])) return true;
+
+    const waterGoal = command.match(/^(?:set|change|make)\s+(?:my\s+)?(?:(?:water|hydration)\s+)?(?:goal|target)\s+(?:to|at)?\s*(.+)$/);
     if (waterGoal && document.getElementById("goalSelect")) {
       const goal = extractQuantity(waterGoal[1], 8);
       if (setSelectValue(document.getElementById("goalSelect"), String(goal))) {
@@ -358,6 +639,9 @@
 
     if (/^(?:add|drink|log|record|increase)\b.*\bglass(?:es)?\b/.test(command) || /^(?:i\s+)?(?:drank|had)\b.*\bglass(?:es)?\b/.test(command)) {
       return addWater(extractQuantity(command));
+    }
+    if (/^(?:add|drink|have|log)\s+(?:a\s+)?(?:glass|drink|water|hydration)$/.test(command)) {
+      return addWater(1);
     }
     if (/^(?:remove|subtract|take away)\b.*\bglass(?:es)?\b/.test(command)) {
       const button = document.getElementById("removeWaterBtn");
@@ -377,6 +661,12 @@
 
     const task = command.match(/^(?:add|create)\s+(?:a\s+)?(?:daily\s+)?task(?:\s+(?:called|named|to))?\s+(.+)$/);
     if (task && addText("#customTaskInput", task[1], "#addCustomTaskBtn", "task")) return true;
+
+    const answer = command.match(/^(?:answer|type answer|enter answer|my answer is)\s+(.+)$/);
+    if (answer && addText("#answerInput", answer[1], null, "answer")) return true;
+
+    const feedbackMessage = command.match(/^(?:write|enter|add)\s+(?:feedback|a feedback message|a message)(?:\s+(?:saying|that says|about))?\s+(.+)$/);
+    if (feedbackMessage && addText("#message", feedbackMessage[1], null, "feedback message")) return true;
 
     const taskToComplete = command.match(/^(?:check|complete|finish|mark)\s+(?:off\s+)?(?:the\s+)?(?:task\s+)?(.+)$/);
     if (taskToComplete && !/^(?:day|history|workout|capacity)/.test(taskToComplete[1]) && checkTask(taskToComplete[1])) return true;
@@ -426,7 +716,13 @@
     const genericFill = fillByVoice(command);
     if (genericFill) return true;
 
-    const clickCommand = command.match(/^(?:click|press|activate|select)\s+(.+)$/);
+    const genericSelect = selectByVoice(command);
+    if (genericSelect) return true;
+
+    const focusField = focusFieldByVoice(command);
+    if (focusField) return true;
+
+    const clickCommand = command.match(/^(?:click|press|tap|activate|use)\s+(.+)$/);
     if (clickCommand) {
       const element = findButton(clickCommand[1]);
       if (element) {
@@ -527,8 +823,10 @@
         <div class="voice-control__examples">
           <strong>Try saying</strong>
           <span>“Go to routine”</span>
-          <span>“Add two glasses”</span>
+          <span>“Add two glasses” or “set goal to ten”</span>
           <span>“Add a task called meditate”</span>
+          <span>“Mark meditate complete”</span>
+          <span>“Fill message with I feel great”</span>
           <span>“Click view history”</span>
         </div>
         <span class="voice-control__live" data-voice-live aria-live="polite"></span>

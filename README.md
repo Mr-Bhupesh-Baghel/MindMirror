@@ -12,7 +12,15 @@ MindMirror is a habit-tracking website with a guest mode and an optional account
 
 ## Voice control
 
-Every page includes a Voice control button in the lower-right corner. Use it to navigate and operate the app with commands such as `go to routine`, `add two glasses`, `add a task called meditate`, `log 20 push-ups`, `start dictation`, or `click view history`.
+Every page includes a Voice control button in the lower-right corner. Use it to navigate and operate the app with commands such as:
+
+- Navigation: `go to routine`, `open workout generator`, `show skills list`, `go back`
+- Routine: `add a task called meditate`, `mark meditate complete`, `move task meditate up`, `delete affirmation I can do hard things`
+- Water: `add two glasses`, `remove one glass`, `set hydration goal to ten`, `show water progress`, `delete water entry December 27`
+- Workout: `log 20 push-ups`, `complete the day`, `generate a workout`, `save workout`, `clear workout history`
+- Learning: `start dictation`, `answer resilience`, `add skill Java at fifty percent`, `edit skill Java to seventy percent`, `delete skill Java`
+- Forms: `fill message with I feel great`, `set rating to five`, `log in`, `save profile`, `save feedback`
+- Universal controls: `click view history`, `select intermediate for practice level`, `scroll to today's tasks`, `read my progress`, `help`
 
 Voice recognition is provided by the browser, so microphone access is required and the app should be served from `localhost` or HTTPS. Chrome and Edge have the most consistent support.
 
