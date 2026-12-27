@@ -8,6 +8,13 @@ MindMirror is a habit-tracking website with a guest mode and an optional account
 - Water intake tracking
 - Push-up challenges and workout tools
 - Feedback saved locally in the browser
+- Voice control across the app using the browser's speech-recognition API
+
+## Voice control
+
+Every page includes a Voice control button in the lower-right corner. Use it to navigate and operate the app with commands such as `go to routine`, `add two glasses`, `add a task called meditate`, `log 20 push-ups`, `start dictation`, or `click view history`.
+
+Voice recognition is provided by the browser, so microphone access is required and the app should be served from `localhost` or HTTPS. Chrome and Edge have the most consistent support.
 
 ## Repository layout
 
