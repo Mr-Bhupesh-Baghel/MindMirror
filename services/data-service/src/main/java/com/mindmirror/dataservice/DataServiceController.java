@@ -112,8 +112,9 @@ public class DataServiceController {
 
     private Map<String, Object> parseData(String json) {
         try {
-            return new LinkedHashMap<>(objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {
-            }));
+            Map<String, Object> parsed = objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {
+            });
+            return parsed == null ? new LinkedHashMap<>() : new LinkedHashMap<>(parsed);
         } catch (Exception exception) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Account data is not readable", exception);
         }

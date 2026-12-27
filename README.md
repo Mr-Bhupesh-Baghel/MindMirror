@@ -33,7 +33,7 @@ Voice recognition is provided by the browser, so microphone access is required a
 │   ├── features/               # Pages and assets grouped by product feature
 │   ├── shared/                 # Browser-side utilities shared by features
 │   └── styles/                 # Shared page styles
-└── services/                   # Reserved for future independently deployed APIs
+└── services/                   # Spring Boot services and API gateway
 ```
 
 Keep the root `index.html` and use relative links for frontend pages and assets. This lets the site work both from a local checkout and when published under a GitHub Pages project-site path.
@@ -57,6 +57,8 @@ services/
 ```
 
 See [`services/README.md`](services/README.md) for startup and deployment configuration. The frontend displays the account-offline message and offers retry or guest continuation when the gateway or a domain service cannot be reached. Guest data is only removed after a successful migration and explicit confirmation.
+
+For a complete local backend and frontend stack, run `docker compose up --build` and open `http://localhost:8080`.
 
 ## Author
 

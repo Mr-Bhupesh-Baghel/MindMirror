@@ -1,11 +1,33 @@
 (function () {
   const SESSION_KEY = "mindmirror.account.session";
   const OFFLINE_MESSAGE = "MindMirror account services are currently offline. Please try again later or continue as a guest.";
+  const GUEST_DATA_KEYS = new Set([
+    "customTasks",
+    "progress",
+    "lastOpenedDate",
+    "holidayTasks",
+    "holidayTasksChecked",
+    "affirmations",
+    "history",
+    "waterGoal",
+    "prisonWorkout",
+    "prisonWorkoutHistory",
+    "pushupProgress",
+    "completedDays",
+    "maintenanceRecords",
+    "skills",
+    "feedbackList"
+  ]);
+  const GUEST_DATA_PREFIXES = ["daily-tasks-"];
   const apiBase = (window.MINDMIRROR_API_BASE || (
-    window.location.protocol === "file:" || window.location.hostname === "localhost"
+    window.location.protocol === "file:" || ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
       ? "http://localhost:8084/api"
       : "/api"
   )).replace(/\/$/, "");
+
+  function isGuestDataKey(key) {
+    return GUEST_DATA_KEYS.has(key) || GUEST_DATA_PREFIXES.some(prefix => key.startsWith(prefix));
+  }
 
   function readSession() {
     try {
@@ -273,6 +295,7 @@
     guestSnapshot() {
       const snapshot = {};
       Object.keys(localStorage).forEach(key => {
+        if (!isGuestDataKey(key)) return;
         try {
           snapshot[key] = JSON.parse(localStorage.getItem(key));
         } catch {
@@ -283,7 +306,9 @@
     },
 
     clearGuestData() {
-      Object.keys(localStorage).forEach(key => localStorage.removeItem(key));
+      Object.keys(localStorage).forEach(key => {
+        if (isGuestDataKey(key)) localStorage.removeItem(key);
+      });
     },
 
     async migrateGuestData() {
